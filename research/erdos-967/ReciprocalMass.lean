@@ -169,10 +169,10 @@ theorem nonzero_at_most_unit_mass (A : Finset ℕ) (hA : ∀ n ∈ A, 1 < n)
 #print axioms nonzero_at_most_unit_mass
 
 /-!
-A product triple gives a stronger bound. If a, b and a*b are distinct
-members of the set, the reciprocal sum may be as large as 1 + 2/(a*b).
-Weighted Cauchy–Schwarz gives the bound, and the divisibility-chain
-argument above excludes equality.
+Pairwise disjoint product triples give a larger bound. Each triple
+a, b, a*b contributes 2/(a*b) to the permitted reciprocal sum above one.
+Weighted Cauchy–Schwarz on each triple gives the bound. At equality,
+the denominators other than the products form a divisibility chain.
 -/
 
 private noncomputable def phase (t : ℝ) (n : ℕ) : ℂ := n * reciprocalTerm t n
@@ -258,20 +258,27 @@ private theorem phase_pair_bound (u v : ℂ) (hu : ‖u‖ = 1) (hv : ‖v‖ = 
   have hev : 1 + v = 0 := norm_eq_zero.mp he
   exact ⟨by linear_combination hdu, by linear_combination hev⟩
 
-theorem nonzero_of_product_bound (S : Finset ℕ) (hS : ∀ n ∈ S, 1 < n)
-    {a b : ℕ} (ha : a ∈ S) (hb : b ∈ S) (hab : a ≠ b) (hc : a*b ∈ S)
-    (hmass : (∑ n ∈ S, 1 / (n : ℝ)) ≤ 1 + 2 / ((a : ℝ) * b)) (t : ℝ) :
-    1 + (∑ n ∈ S, reciprocalTerm t n) ≠ 0 := by
-  classical
-  have ha1 := hS a ha
-  have hb1 := hS b hb
+/-- The three denominators associated with one pair of factors. -/
+def productTriple (p : ℕ × ℕ) : Finset ℕ := {p.1, p.2, p.1 * p.2}
+
+private noncomputable def deficit (t : ℝ) (n : ℕ) : ℝ :=
+  ‖1 + phase t n‖ ^ 2 / (n : ℝ)
+
+private theorem deficit_nonneg (t : ℝ) (n : ℕ) : 0 ≤ deficit t n := by
+  unfold deficit
+  positivity
+
+private theorem productTriple_deficit (t : ℝ) (p : ℕ × ℕ)
+    (ha : 1 < p.1) (hb : 1 < p.2) (hab : p.1 ≠ p.2) :
+    let total := ∑ n ∈ productTriple p, deficit t n
+    4 / ((p.1 : ℝ) * p.2) ≤ total ∧
+      (total ≤ 4 / ((p.1 : ℝ) * p.2) → phase t p.1 = -1 ∧ phase t p.2 = -1) := by
+  obtain ⟨a,b⟩ := p
+  dsimp only at ha hb hab ⊢
   have hac : a ≠ a*b := by nlinarith
   have hbc : b ≠ a*b := by nlinarith
-  let T : Finset ℕ := {a,b,a*b}
-  have sub : T ⊆ S := by intro n hn; simp [T] at hn; rcases hn with rfl|rfl|rfl <;> assumption
-  let f (n : ℕ) := ‖1 + phase t n‖
-  have haR : (0 : ℝ) < a := by exact_mod_cast ha1.pos
-  have hbR : (0 : ℝ) < b := by exact_mod_cast hb1.pos
+  have haR : (0 : ℝ) < a := by exact_mod_cast ha.pos
+  have hbR : (0 : ℝ) < b := by exact_mod_cast hb.pos
   have ha2 : (2 : ℝ) ≤ a := by exact_mod_cast (show 2 ≤ a by omega)
   have hb2 : (2 : ℝ) ≤ b := by exact_mod_cast (show 2 ≤ b by omega)
   have habR : (a : ℝ) + b < a*b := by
@@ -281,65 +288,137 @@ theorem nonzero_of_product_bound (S : Finset ℕ) (hS : ∀ n ∈ S, 1 < n)
     rcases hlarge with h | h
     · nlinarith [mul_nonneg (sub_nonneg.mpr h) (sub_nonneg.mpr hb2)]
     · nlinarith [mul_nonneg (sub_nonneg.mpr ha2) (sub_nonneg.mpr h)]
-  have pair := phase_pair_bound (phase t a) (phase t b) (phase_norm t ha1.pos)
-    (phase_norm t hb1.pos) (a : ℝ) (b : ℝ) haR hbR habR
-  rw [← phase_mul] at pair
-  have hT : (∑ n ∈ T, f n ^ 2 / (n : ℝ)) =
-      ‖1 + phase t a‖ ^ 2 / (a : ℝ) +
-        (‖1 + phase t b‖ ^ 2 / (b : ℝ) + ‖1 + phase t (a*b)‖ ^ 2 / ((a : ℝ)*b)) := by
-    simp [T, f, hab, hac, hbc, sum_insert]
-  intro hz
+  have h := phase_pair_bound (phase t a) (phase t b) (phase_norm t ha.pos)
+    (phase_norm t hb.pos) (a : ℝ) (b : ℝ) haR hbR habR
+  rw [← phase_mul] at h
+  simpa [productTriple, deficit, hab, hac, hbc, sum_insert] using h
+
+private theorem deficit_sum_at_zero (S : Finset ℕ) (hS : ∀ n ∈ S, 1 < n)
+    (t : ℝ) (hz : 1 + (∑ n ∈ S, reciprocalTerm t n) = 0) :
+    (∑ n ∈ S, deficit t n) = 2 * ((∑ n ∈ S, 1 / (n : ℝ)) - 1) := by
   have hsum : (∑ n ∈ S, reciprocalTerm t n) = -1 := by linear_combination hz
   have hre : (∑ n ∈ S, (reciprocalTerm t n).re) = -1 := by
     simpa using congrArg Complex.re hsum
-  have he : (∑ n ∈ S, f n ^ 2 / (n : ℝ)) =
-      2 * ((∑ n ∈ S, 1 / (n : ℝ)) - 1) := by
-    calc
-      _ = ∑ n ∈ S, 2 * (1 / (n : ℝ) + (reciprocalTerm t n).re) :=
-        sum_congr rfl fun n hn => phase_deficit t (hS n hn).pos
-      _ = _ := by rw [← mul_sum, sum_add_distrib, hre, sub_eq_add_neg]
-  have whole : (∑ n ∈ S, f n ^ 2 / (n : ℝ)) ≤ 4 / ((a : ℝ)*b) := by
-    rw [he, div_eq_mul_inv]
-    rw [div_eq_mul_inv] at hmass
+  calc
+    _ = ∑ n ∈ S, 2 * (1 / (n : ℝ) + (reciprocalTerm t n).re) :=
+      sum_congr rfl fun n hn => phase_deficit t (hS n hn).pos
+    _ = _ := by rw [← mul_sum, sum_add_distrib, hre, sub_eq_add_neg]
+
+theorem nonzero_of_disjoint_product_triples (S : Finset ℕ) (hS : ∀ n ∈ S, 1 < n)
+    (P : Finset (ℕ × ℕ)) (hsub : ∀ p ∈ P, productTriple p ⊆ S)
+    (hdistinct : ∀ p ∈ P, p.1 ≠ p.2)
+    (hdisj : (P : Set (ℕ × ℕ)).PairwiseDisjoint productTriple)
+    (hmass : (∑ n ∈ S, 1 / (n : ℝ)) ≤
+      1 + ∑ p ∈ P, 2 / ((p.1 : ℝ) * p.2)) (t : ℝ) :
+    1 + (∑ n ∈ S, reciprocalTerm t n) ≠ 0 := by
+  classical
+  have hU : P.biUnion productTriple ⊆ S := by
+    intro n hn
+    obtain ⟨p, hp, hnp⟩ := mem_biUnion.mp hn
+    exact hsub p hp hnp
+  let prod (p : ℕ × ℕ) := p.1 * p.2
+  let cost (p : ℕ × ℕ) : ℝ := 4 / ((p.1 : ℝ) * p.2)
+  let total (p : ℕ × ℕ) := ∑ n ∈ productTriple p, deficit t n
+  have triple (p : ℕ × ℕ) (hp : p ∈ P) :
+      cost p ≤ total p ∧
+        (total p ≤ cost p → phase t p.1 = -1 ∧ phase t p.2 = -1) :=
+    productTriple_deficit t p (hS _ (hsub p hp (by simp [productTriple])))
+      (hS _ (hsub p hp (by simp [productTriple]))) (hdistinct p hp)
+  have hsum_le : (∑ p ∈ P, total p) ≤ ∑ n ∈ S, deficit t n := by
+    rw [show (∑ p ∈ P, total p) = ∑ n ∈ P.biUnion productTriple, deficit t n from
+      (sum_biUnion hdisj).symm]
+    exact sum_le_sum_of_subset_of_nonneg hU fun n _ _ => deficit_nonneg t n
+  intro hz
+  have hdouble : (∑ p ∈ P, cost p) = 2 * (∑ p ∈ P, 2 / ((p.1 : ℝ) * p.2)) := by
+    rw [mul_sum]
+    exact sum_congr rfl fun _ _ => by dsimp [cost]; ring
+  have hwhole : (∑ n ∈ S, deficit t n) ≤ ∑ p ∈ P, cost p := by
+    rw [deficit_sum_at_zero S hS t hz, hdouble]
     linarith
-  have part := sum_le_sum_of_subset_of_nonneg (f := fun n => f n ^ 2 / (n : ℝ))
-    sub (fun _ _ _ => by positivity)
-  have ⟨hpa,hpb⟩ := pair.2 (hT ▸ (part.trans whole))
-  have hpab : phase t (a*b) = 1 := by rw [phase_mul, hpa, hpb]; norm_num
-  have hout : (∑ n ∈ S.erase (a*b), f n ^ 2 / (n : ℝ)) = 0 := by
-    have hdecomp := sum_erase_add S (fun n => f n ^ 2 / (n : ℝ)) hc
-    have hterm : f (a*b) ^ 2 / (↑(a*b) : ℝ) = 4 / ((a : ℝ)*b) := by
-      simp [f, hpab]
+  have heq_each (p : ℕ × ℕ) (hp : p ∈ P) : total p = cost p := by
+    have hn : ∀ q ∈ P, 0 ≤ total q - cost q := fun q hq => sub_nonneg.mpr (triple q hq).1
+    have he : (∑ q ∈ P, (total q - cost q)) = 0 := by
+      refine le_antisymm ?_ (sum_nonneg hn)
+      rw [sum_sub_distrib]
+      exact sub_nonpos.mpr (hsum_le.trans hwhole)
+    exact sub_eq_zero.mp ((sum_eq_zero_iff_of_nonneg hn).mp he p hp)
+  have hphase (p : ℕ × ℕ) (hp : p ∈ P) : phase t (prod p) = 1 := by
+    obtain ⟨hpa,hpb⟩ := (triple p hp).2 (heq_each p hp).le
+    dsimp [prod]
+    rw [phase_mul, hpa, hpb]
+    norm_num
+  let C := P.image prod
+  have hC : C ⊆ S := by
+    intro n hn
+    obtain ⟨p,hp,rfl⟩ := mem_image.mp hn
+    exact hsub p hp (by simp [prod, productTriple])
+  have hinj : Set.InjOn prod (P : Set (ℕ × ℕ)) := by
+    intro p hp q hq he
+    by_contra hpq
+    exact (Finset.disjoint_left.mp (hdisj hp hq hpq))
+      (show prod p ∈ productTriple p by simp [prod, productTriple])
+      (show prod p ∈ productTriple q by rw [he]; simp [prod, productTriple])
+  have hCeq : (∑ n ∈ C, deficit t n) = ∑ p ∈ P, cost p := by
+    change (∑ n ∈ P.image prod, deficit t n) = _
+    rw [sum_image (fun _ hp _ hq h => hinj hp hq h)]
+    exact sum_congr rfl fun p hp => by
+      simp [deficit, hphase p hp, prod, cost]
       norm_num
-    rw [hterm] at hdecomp
-    exact le_antisymm (by linarith) (sum_nonneg fun _ _ => by positivity)
-  have hneg (n : ℕ) (hn : n ∈ S.erase (a*b)) : Real.cos (t * Real.log n) = -1 := by
-    have hzero := (sum_eq_zero_iff_of_nonneg (fun n _ => by
-      positivity : ∀ n ∈ S.erase (a*b), 0 ≤ f n ^ 2 / (n : ℝ))).mp hout n hn
-    have hnS := mem_of_mem_erase hn
-    rw [show f n ^ 2 / (n : ℝ) = _ from phase_deficit t (hS n hnS).pos,
-      reciprocalTerm_re t (hS n hnS).pos, ← add_div] at hzero
+  have hzero : (∑ n ∈ S \ C, deficit t n) = 0 := by
+    have he := sum_sdiff (f := deficit t) hC
+    rw [hCeq] at he
+    exact le_antisymm (by linarith) (sum_nonneg fun n _ => deficit_nonneg t n)
+  have hneg (n : ℕ) (hn : n ∈ S \ C) : Real.cos (t * Real.log n) = -1 := by
+    have he := (sum_eq_zero_iff_of_nonneg (fun n _ => deficit_nonneg t n)).mp hzero n hn
+    have hnS := (mem_sdiff.mp hn).1
+    change ‖1 + phase t n‖ ^ 2 / (n : ℝ) = 0 at he
+    rw [phase_deficit t (hS n hnS).pos, reciprocalTerm_re t (hS n hnS).pos, ← add_div] at he
     have hnR : (n : ℝ) ≠ 0 := by exact_mod_cast (hS n hnS).pos.ne'
-    have hz := (div_eq_zero_iff.mp (mul_eq_zero.mp hzero |>.resolve_left (by norm_num))).resolve_right hnR
+    have hzero' := (div_eq_zero_iff.mp (mul_eq_zero.mp he |>.resolve_left (by norm_num))).resolve_right hnR
     linarith
-  have hchain := reciprocal_mass_of_dvd_chain (S.erase (a*b))
-    (fun _ hn => hS _ (mem_of_mem_erase hn)) (fun x hx y hy hxy =>
-      dvd_of_matched_cosines (hS _ (mem_of_mem_erase hx)) (hS _ (mem_of_mem_erase hy))
-        hxy (hneg x hx) (hneg y hy))
-  have hex : (reciprocalTerm t (a*b)).re = 1 / ((a : ℝ)*b) := by
-    have hh := congrArg Complex.re hpab
-    simp [phase, Complex.mul_re] at hh
-    apply (eq_div_iff (mul_ne_zero haR.ne' hbR.ne')).mpr
-    simpa [mul_comm] using hh
-  have herase : (∑ n ∈ S.erase (a*b), (reciprocalTerm t n).re) =
-      -(∑ n ∈ S.erase (a*b), 1 / (n : ℝ)) := by
+  have hchain := reciprocal_mass_of_dvd_chain (S \ C)
+    (fun n hn => hS n (mem_sdiff.mp hn).1)
+    (fun x hx y hy hxy => dvd_of_matched_cosines (hS x (mem_sdiff.mp hx).1)
+      (hS y (mem_sdiff.mp hy).1) hxy (hneg x hx) (hneg y hy))
+  have hpos (n : ℕ) (hn : n ∈ C) : 0 ≤ (reciprocalTerm t n).re := by
+    obtain ⟨p,hp,rfl⟩ := mem_image.mp hn
+    have hpr := congrArg Complex.re (hphase p hp)
+    have hnR : (0 : ℝ) < prod p := by exact_mod_cast (hS _ (hC hn)).pos
+    simp [phase, Complex.mul_re] at hpr
+    by_contra! hneg'
+    have hlt := mul_neg_of_pos_of_neg hnR hneg'
+    linarith
+  have hminus : (∑ n ∈ S \ C, (reciprocalTerm t n).re) =
+      -(∑ n ∈ S \ C, 1 / (n : ℝ)) := by
     rw [← sum_neg_distrib]
     exact sum_congr rfl fun n hn => by
-      rw [reciprocalTerm_re t (hS _ (mem_of_mem_erase hn)).pos, hneg n hn, neg_div]
-  have hdecomp := sum_erase_add S (fun n => (reciprocalTerm t n).re) hc
-  rw [herase, hex, hre] at hdecomp
-  have hpos : 0 < 1 / ((a : ℝ)*b) := by positivity
+      rw [reciprocalTerm_re t (hS _ (mem_sdiff.mp hn).1).pos, hneg n hn, neg_div]
+  have hdecomp := sum_sdiff (f := fun n => (reciprocalTerm t n).re) hC
+  have hsum : (∑ n ∈ S, reciprocalTerm t n) = -1 := by linear_combination hz
+  have hre : (∑ n ∈ S, (reciprocalTerm t n).re) = -1 := by
+    simpa using congrArg Complex.re hsum
+  rw [hminus, hre] at hdecomp
+  have hnonneg := sum_nonneg hpos
   linarith
+
+/-- The bound for one product triple, including its boundary. -/
+theorem nonzero_of_product_bound (S : Finset ℕ) (hS : ∀ n ∈ S, 1 < n)
+    {a b : ℕ} (ha : a ∈ S) (hb : b ∈ S) (hab : a ≠ b) (hc : a*b ∈ S)
+    (hmass : (∑ n ∈ S, 1 / (n : ℝ)) ≤ 1 + 2 / ((a : ℝ) * b)) (t : ℝ) :
+    1 + (∑ n ∈ S, reciprocalTerm t n) ≠ 0 := by
+  apply nonzero_of_disjoint_product_triples S hS {(a,b)} _ _ _ _ t
+  · intro p hp n hn
+    obtain rfl : p = (a,b) := by simpa using hp
+    simp [productTriple] at hn
+    rcases hn with rfl | rfl | rfl <;> assumption
+  · intro p hp
+    obtain rfl : p = (a,b) := by simpa using hp
+    exact hab
+  · intro p hp q hq hpq
+    have he : p = (a,b) := by simpa using hp
+    have hf : q = (a,b) := by simpa using hq
+    exact (hpq (he.trans hf.symm)).elim
+  · simpa using hmass
 
 theorem nonzero_two_three_six_thirty (t : ℝ) :
     1 + (∑ n ∈ ({2,3,6,30} : Finset ℕ), reciprocalTerm t n) ≠ 0 := by
@@ -364,4 +443,30 @@ theorem nonzero_boundary_example (t : ℝ) :
 
 #print axioms nonzero_boundary_example
 
+/-- The reciprocal sum is 11/8, exactly the bound from (2,3) and (4,12). -/
+theorem nonzero_two_disjoint_triples_example (t : ℝ) :
+    1 + (∑ n ∈ ({2,3,4,6,12,48,72,144} : Finset ℕ), reciprocalTerm t n) ≠ 0 := by
+  let P : Finset (ℕ × ℕ) := {(2,3), (4,12)}
+  refine nonzero_of_disjoint_product_triples _ ?_ P ?_ ?_ ?_ ?_ t
+  · intro n hn
+    simp at hn
+    omega
+  · intro p hp
+    have hp' : p = (2,3) ∨ p = (4,12) := by simpa [P] using hp
+    rcases hp' with rfl | rfl <;> decide
+  · intro p hp
+    have hp' : p = (2,3) ∨ p = (4,12) := by simpa [P] using hp
+    rcases hp' with rfl | rfl <;> decide
+  · intro p hp q hq hpq
+    have hp' : p = (2,3) ∨ p = (4,12) := by simpa [P] using hp
+    have hq' : q = (2,3) ∨ q = (4,12) := by simpa [P] using hq
+    rcases hp' with rfl | rfl <;> rcases hq' with rfl | rfl
+    · exact (hpq rfl).elim
+    · decide
+    · decide
+    · exact (hpq rfl).elim
+  · norm_num [P, sum_insert]
+
+#print axioms nonzero_of_disjoint_product_triples
+#print axioms nonzero_two_disjoint_triples_example
 end Erdos967ReciprocalMass
