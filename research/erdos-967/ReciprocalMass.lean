@@ -469,4 +469,205 @@ theorem nonzero_two_disjoint_triples_example (t : ℝ) :
 
 #print axioms nonzero_of_disjoint_product_triples
 #print axioms nonzero_two_disjoint_triples_example
+
+/-!
+Weighted product triples need only satisfy a local constraint: the sum of the
+weights of triples containing any one denominator is at most one. Their
+weighted allowances add. The bound is inclusive, and the finite example below
+certifies a strict improvement over every disjoint family for that set.
+-/
+
+/-- The sum of the weights of triples that contain the given denominator. -/
+def incidentWeight (P : Finset (ℕ × ℕ)) (w : ℕ × ℕ → ℝ) (n : ℕ) : ℝ :=
+  ∑ p ∈ P.filter (fun p => n ∈ productTriple p), w p
+
+/-- Product triples may overlap if their total weight at every denominator is at most one. -/
+theorem nonzero_of_weighted_product_triples (S : Finset ℕ) (hS : ∀ n ∈ S, 1 < n)
+    (P : Finset (ℕ × ℕ)) (w : ℕ × ℕ → ℝ)
+    (hsub : ∀ p ∈ P, productTriple p ⊆ S)
+    (hdistinct : ∀ p ∈ P, p.1 ≠ p.2) (hw : ∀ p ∈ P, 0 ≤ w p)
+    (hcapacity : ∀ n ∈ S, incidentWeight P w n ≤ 1)
+    (hmass : (∑ n ∈ S, 1 / (n : ℝ)) ≤
+      1 + ∑ p ∈ P, w p * (2 / ((p.1 : ℝ) * p.2))) (t : ℝ) :
+    1 + (∑ n ∈ S, reciprocalTerm t n) ≠ 0 := by
+  classical
+  let cost (p : ℕ × ℕ) : ℝ := 4 / ((p.1 : ℝ) * p.2)
+  let total (p : ℕ × ℕ) := ∑ n ∈ productTriple p, deficit t n
+  have htriple (p : ℕ × ℕ) (hp : p ∈ P) :
+      cost p ≤ total p ∧
+        (total p ≤ cost p → phase t p.1 = -1 ∧ phase t p.2 = -1) :=
+    productTriple_deficit t p (hS _ (hsub p hp (by simp [productTriple])))
+      (hS _ (hsub p hp (by simp [productTriple]))) (hdistinct p hp)
+  have hbalance : (∑ p ∈ P, w p * total p) = ∑ n ∈ S, incidentWeight P w n * deficit t n := by
+    calc
+      _ = ∑ p ∈ P, ∑ n ∈ S, if n ∈ productTriple p then w p * deficit t n else 0 := by
+        apply sum_congr rfl
+        intro p hp
+        dsimp [total]
+        rw [mul_sum, ← sum_filter]
+        have he : S.filter (fun n => n ∈ productTriple p) = productTriple p := by
+          ext n
+          exact ⟨fun hn => (mem_filter.mp hn).2, fun hn => mem_filter.mpr ⟨hsub p hp hn, hn⟩⟩
+        rw [he]
+      _ = _ := by
+        rw [sum_comm]
+        apply sum_congr rfl
+        intro n _
+        rw [incidentWeight, sum_mul, sum_filter]
+  have hlocal_le : (∑ p ∈ P, w p * cost p) ≤ ∑ p ∈ P, w p * total p :=
+    sum_le_sum fun p hp => mul_le_mul_of_nonneg_left (htriple p hp).1 (hw p hp)
+  have hslots_le : (∑ p ∈ P, w p * total p) ≤ ∑ n ∈ S, deficit t n := by
+    rw [hbalance]
+    exact sum_le_sum fun n hn =>
+      (mul_le_mul_of_nonneg_right (hcapacity n hn) (deficit_nonneg t n)).trans_eq (one_mul _)
+  intro hz
+  have hdouble : (∑ p ∈ P, w p * cost p) =
+      2 * (∑ p ∈ P, w p * (2 / ((p.1 : ℝ) * p.2))) := by
+    rw [mul_sum]
+    exact sum_congr rfl fun _ _ => by dsimp [cost]; ring
+  have hwhole : (∑ n ∈ S, deficit t n) ≤ ∑ p ∈ P, w p * cost p := by
+    rw [deficit_sum_at_zero S hS t hz, hdouble]
+    linarith
+  have hactive (p : ℕ × ℕ) (hp : p ∈ P) (hwp : 0 < w p) :
+      phase t p.1 = -1 ∧ phase t p.2 = -1 := by
+    have hn : ∀ q ∈ P, 0 ≤ w q * (total q - cost q) :=
+      fun q hq => mul_nonneg (hw q hq) (sub_nonneg.mpr (htriple q hq).1)
+    have he : (∑ q ∈ P, w q * (total q - cost q)) = 0 := by
+      simp_rw [mul_sub, sum_sub_distrib]
+      exact sub_eq_zero.mpr (le_antisymm (hslots_le.trans hwhole) hlocal_le)
+    have hdiff := (sum_eq_zero_iff_of_nonneg hn).mp he p hp
+    have htotal := sub_eq_zero.mp ((mul_eq_zero.mp hdiff).resolve_left hwp.ne')
+    exact (htriple p hp).2 htotal.le
+  have hslack (n : ℕ) (hn : n ∈ S) : (1 - incidentWeight P w n) * deficit t n = 0 := by
+    have hnonneg : ∀ m ∈ S, 0 ≤ (1 - incidentWeight P w m) * deficit t m :=
+      fun m hm => mul_nonneg (sub_nonneg.mpr (hcapacity m hm)) (deficit_nonneg t m)
+    have he : (∑ m ∈ S, (1 - incidentWeight P w m) * deficit t m) = 0 := by
+      simp_rw [sub_mul, one_mul, sum_sub_distrib, ← hbalance]
+      exact sub_eq_zero.mpr (le_antisymm (hwhole.trans hlocal_le) hslots_le)
+    exact (sum_eq_zero_iff_of_nonneg hnonneg).mp he n hn
+  let C := (P.filter fun p => 0 < w p).image (fun p => p.1 * p.2)
+  have hC : C ⊆ S := by
+    intro n hn
+    obtain ⟨p,hp,rfl⟩ := mem_image.mp hn
+    exact hsub p (mem_filter.mp hp).1 (by simp [productTriple])
+  have hout (n : ℕ) (hn : n ∈ S \ C) : deficit t n = 0 := by
+    by_cases h : ∃ p ∈ P, n ∈ productTriple p ∧ 0 < w p
+    · obtain ⟨p,hp,hnp,hwp⟩ := h
+      have ⟨ha,hb⟩ := hactive p hp hwp
+      simp [productTriple] at hnp
+      rcases hnp with rfl | rfl | rfl
+      · simp [deficit, ha]
+      · simp [deficit, hb]
+      · exact ((mem_sdiff.mp hn).2 (mem_image.mpr ⟨p,mem_filter.mpr ⟨hp,hwp⟩,rfl⟩)).elim
+    · have hi : incidentWeight P w n = 0 := by
+        apply sum_eq_zero
+        intro p hp
+        obtain ⟨hp,hnp⟩ := mem_filter.mp hp
+        exact le_antisymm (le_of_not_gt (fun hwp => h ⟨p,hp,hnp,hwp⟩)) (hw p hp)
+      simpa [hi] using hslack n (mem_sdiff.mp hn).1
+  have hneg (n : ℕ) (hn : n ∈ S \ C) : Real.cos (t * Real.log n) = -1 := by
+    have he := hout n hn
+    have hnS := (mem_sdiff.mp hn).1
+    change ‖1 + phase t n‖ ^ 2 / (n : ℝ) = 0 at he
+    rw [phase_deficit t (hS n hnS).pos, reciprocalTerm_re t (hS n hnS).pos, ← add_div] at he
+    have hnR : (n : ℝ) ≠ 0 := by exact_mod_cast (hS n hnS).pos.ne'
+    have hzero' := (div_eq_zero_iff.mp (mul_eq_zero.mp he |>.resolve_left (by norm_num))).resolve_right hnR
+    linarith
+  have hchain := reciprocal_mass_of_dvd_chain (S \ C)
+    (fun n hn => hS n (mem_sdiff.mp hn).1)
+    (fun x hx y hy hxy => dvd_of_matched_cosines (hS x (mem_sdiff.mp hx).1)
+      (hS y (mem_sdiff.mp hy).1) hxy (hneg x hx) (hneg y hy))
+  have hpos (n : ℕ) (hn : n ∈ C) : 0 ≤ (reciprocalTerm t n).re := by
+    obtain ⟨p,hp,rfl⟩ := mem_image.mp hn
+    have ⟨ha,hb⟩ := hactive p (mem_filter.mp hp).1 (mem_filter.mp hp).2
+    have hp' : phase t (p.1*p.2) = 1 := by rw [phase_mul, ha, hb]; norm_num
+    have hpr := congrArg Complex.re hp'
+    have hnR : (0 : ℝ) < (p.1*p.2 : ℕ) := by exact_mod_cast (hS _ (hC hn)).pos
+    simp [phase, Complex.mul_re] at hpr
+    by_contra! hneg'
+    push_cast at hnR
+    linarith [mul_neg_of_pos_of_neg hnR hneg']
+  have hminus : (∑ n ∈ S \ C, (reciprocalTerm t n).re) =
+      -(∑ n ∈ S \ C, 1 / (n : ℝ)) := by
+    rw [← sum_neg_distrib]
+    exact sum_congr rfl fun n hn => by
+      rw [reciprocalTerm_re t (hS _ (mem_sdiff.mp hn).1).pos, hneg n hn, neg_div]
+  have hdecomp := sum_sdiff (f := fun n => (reciprocalTerm t n).re) hC
+  have hsum : (∑ n ∈ S, reciprocalTerm t n) = -1 := by linear_combination hz
+  have hre : (∑ n ∈ S, (reciprocalTerm t n).re) = -1 := by
+    simpa using congrArg Complex.re hsum
+  rw [hminus, hre] at hdecomp
+  have hnonneg := sum_nonneg hpos
+  linarith
+
+def overlapExample : Finset ℕ := {2,4,5,8,10,20,23}
+
+theorem nonzero_overlap_example (t : ℝ) :
+    1 + (∑ n ∈ overlapExample, reciprocalTerm t n) ≠ 0 := by
+  let P : Finset (ℕ × ℕ) := {(2,4), (2,5), (4,5)}
+  refine nonzero_of_weighted_product_triples _ ?_ P (fun _ => 1/2) ?_ ?_ ?_ ?_ ?_ t
+  · intro n hn
+    simp [overlapExample] at hn
+    omega
+  · intro p hp
+    have hp' : p = (2,4) ∨ p = (2,5) ∨ p = (4,5) := by simpa [P] using hp
+    rcases hp' with rfl | rfl | rfl <;> decide
+  · intro p hp
+    have hp' : p = (2,4) ∨ p = (2,5) ∨ p = (4,5) := by simpa [P] using hp
+    rcases hp' with rfl | rfl | rfl <;> decide
+  · norm_num
+  · intro n hn
+    simp [overlapExample] at hn
+    rcases hn with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      rw [incidentWeight, sum_filter] <;> norm_num [P, productTriple, sum_insert]
+  · norm_num [overlapExample, P, sum_insert]
+
+#print axioms nonzero_of_weighted_product_triples
+#print axioms nonzero_overlap_example
+
+
+private def overlapPairs : Finset (ℕ × ℕ) :=
+  (overlapExample.product overlapExample).filter
+    (fun p => p.1 ≠ p.2 ∧ productTriple p ⊆ overlapExample)
+
+private theorem overlapPairs_intersect :
+    ∀ p q : ↥overlapPairs, (productTriple p.val ∩ productTriple q.val).Nonempty := by
+  decide
+
+private theorem overlapPairs_min_product :
+    ∀ p : ↥overlapPairs, 8 ≤ p.val.1 * p.val.2 := by
+  decide
+
+theorem overlap_example_disjoint_allowance (P : Finset (ℕ × ℕ))
+    (hsub : ∀ p ∈ P, productTriple p ⊆ overlapExample)
+    (hne : ∀ p ∈ P, p.1 ≠ p.2)
+    (hdisj : (P : Set (ℕ × ℕ)).PairwiseDisjoint productTriple) :
+    (∑ p ∈ P, 2 / ((p.1 : ℝ) * p.2)) ≤ 1/4 := by
+  have hP : P ⊆ overlapPairs := by
+    intro p hp
+    refine mem_filter.mpr ⟨mem_product.mpr ⟨?_, ?_⟩, hne p hp, hsub p hp⟩
+    · exact hsub p hp (by simp [productTriple])
+    · exact hsub p hp (by simp [productTriple])
+  have hcard : P.card ≤ 1 := card_le_one.mpr fun p hp q hq => by
+    by_contra hpq
+    obtain ⟨n, hn⟩ := overlapPairs_intersect ⟨p,hP hp⟩ ⟨q,hP hq⟩
+    exact (Finset.disjoint_left.mp (hdisj hp hq hpq)) (mem_inter.mp hn).1 (mem_inter.mp hn).2
+  calc
+    _ ≤ ∑ _ ∈ P, (1/4 : ℝ) := by
+      apply sum_le_sum
+      intro p hp
+      have hprod : (8 : ℝ) ≤ (p.1 : ℝ) * p.2 := by
+        exact_mod_cast overlapPairs_min_product ⟨p, hP hp⟩
+      have hpos : 0 < (p.1 : ℝ) * p.2 := by linarith
+      exact (div_le_iff₀ hpos).mpr (by linarith)
+    _ ≤ _ := by
+      have hcast : (P.card : ℝ) ≤ 1 := by exact_mod_cast hcard
+      simp [sum_const]
+      linarith
+
+theorem overlap_example_mass :
+    (∑ n ∈ overlapExample, 1 / (n : ℝ)) = 1167 / 920 := by
+  norm_num [overlapExample, sum_insert]
+
+#print axioms overlap_example_disjoint_allowance
 end Erdos967ReciprocalMass
