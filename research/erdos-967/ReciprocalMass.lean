@@ -168,4 +168,200 @@ theorem nonzero_at_most_unit_mass (A : Finset ℕ) (hA : ∀ n ∈ A, 1 < n)
 
 #print axioms nonzero_at_most_unit_mass
 
+/-!
+A product triple gives a stronger bound. If a, b and a*b are distinct
+members of the set, the reciprocal sum may be as large as 1 + 2/(a*b).
+Weighted Cauchy–Schwarz gives the bound, and the divisibility-chain
+argument above excludes equality.
+-/
+
+private noncomputable def phase (t : ℝ) (n : ℕ) : ℂ := n * reciprocalTerm t n
+
+private theorem phase_norm (t : ℝ) {n : ℕ} (hn : 0 < n) : ‖phase t n‖ = 1 := by
+  rw [phase, norm_mul, Complex.norm_natCast, norm_reciprocalTerm t hn]
+  have hnR : (0 : ℝ) < n := by exact_mod_cast hn
+  field_simp
+
+private theorem phase_mul (t : ℝ) (a b : ℕ) : phase t (a*b) = phase t a * phase t b := by
+  simp only [phase, reciprocalTerm, Nat.cast_mul, Complex.natCast_mul_natCast_cpow, one_div, mul_inv_rev]
+  ring
+
+private theorem phase_deficit (t : ℝ) {n : ℕ} (hn : 0 < n) :
+    ‖1 + phase t n‖ ^ 2 / (n : ℝ) = 2 * (1 / (n : ℝ) + (reciprocalTerm t n).re) := by
+  have hsq : Complex.normSq (phase t n) = 1 := by
+    rw [Complex.normSq_eq_norm_sq, phase_norm t hn, one_pow]
+  rw [← Complex.normSq_eq_norm_sq, Complex.normSq_add, hsq]
+  simp only [Complex.normSq_one, one_mul, Complex.conj_re]
+  have hre : (phase t n).re = (n : ℝ) * (reciprocalTerm t n).re := by
+    simp [phase, Complex.mul_re]
+  rw [hre]
+  have hnR : (n : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
+  field_simp
+  ring
+
+private theorem phase_pair_bound (u v : ℂ) (hu : ‖u‖ = 1) (hv : ‖v‖ = 1)
+    (a b : ℝ) (ha : 0 < a) (hb : 0 < b) (hab : a + b < a*b) :
+    let total := ‖1 + u‖ ^ 2 / a + (‖1 + v‖ ^ 2 / b + ‖1 + u*v‖ ^ 2 / (a*b))
+    4 / (a*b) ≤ total ∧ (total ≤ 4 / (a*b) → u = -1 ∧ v = -1) := by
+  let d := ‖1 + u‖
+  let e := ‖1 + v‖
+  have ht : ‖1 - u*v‖ ≤ d+e := by
+    rw [show 1-u*v = (1+v)-v*(1+u) by ring]
+    simpa [norm_mul, hv, d, e, add_comm] using norm_sub_le (1+v) (v*(1+u))
+  let f (i : Fin 2) : ℝ := ![d,e] i
+  let g (i : Fin 2) : ℝ := ![a,b] i
+  have hg : ∀ i ∈ (univ : Finset (Fin 2)), 0 < g i := by
+    intro i _
+    fin_cases i <;> simp [g, ha, hb]
+  have hcs := sq_sum_div_le_sum_sq_div univ f hg
+  simp [Fin.sum_univ_two, f, g] at hcs
+  have hcs' := (div_le_iff₀ (add_pos ha hb)).mp hcs
+  have H : 0 ≤ d ^ 2 / a + e ^ 2 / b := by positivity
+  have htm : ‖1-u*v‖ ^ 2 ≤ (d^2/a+e^2/b) * (a*b) := by
+    calc
+      _ ≤ (d+e)^2 := pow_le_pow_left₀ (norm_nonneg _) ht 2
+      _ ≤ (d^2/a+e^2/b) * (a+b) := hcs'
+      _ ≤ _ := mul_le_mul_of_nonneg_left hab.le H
+  have hs : ‖1-u*v‖ ^ 2 + ‖1+u*v‖ ^ 2 = 4 := by
+    simp only [← Complex.normSq_eq_norm_sq]
+    have hnorm : Complex.normSq (u*v) = 1 := by
+      rw [Complex.normSq_eq_norm_sq, norm_mul, hu, hv]
+      norm_num
+    simp only [Complex.normSq_sub, Complex.normSq_add, Complex.normSq_one, hnorm]
+    ring
+  dsimp only
+  have heq : 4 / (a*b) = ‖1-u*v‖ ^ 2 / (a*b) + ‖1+u*v‖ ^ 2 / (a*b) := by
+    rw [← add_div, hs]
+  have hbase := (div_le_iff₀ (mul_pos ha hb)).mpr htm
+  refine ⟨by rw [heq]; dsimp [d,e] at hbase; linarith, ?_⟩
+  intro hle
+  have hzero : d^2/a+e^2/b = 0 := by
+    by_contra hn
+    have hpos : 0 < d^2/a+e^2/b := lt_of_le_of_ne H (Ne.symm hn)
+    have hstrict : ‖1-u*v‖ ^ 2 < (d^2/a+e^2/b)*(a*b) :=
+      ((pow_le_pow_left₀ (norm_nonneg _) ht 2).trans hcs').trans_lt
+        (mul_lt_mul_of_pos_left hab hpos)
+    have hh := (div_lt_iff₀ (mul_pos ha hb)).mpr hstrict
+    rw [heq] at hle
+    dsimp [d,e] at hh
+    linarith
+  have hd : d = 0 := by
+    have he' : 0 ≤ e^2/b := by positivity
+    have hdl : d^2/a ≤ 0 := by linarith
+    have hds := (div_le_iff₀ ha).mp hdl
+    nlinarith [sq_nonneg d]
+  have he : e = 0 := by
+    have hh : e^2/b ≤ 0 := by simpa [hd] using hzero.le
+    have hes := (div_le_iff₀ hb).mp hh
+    nlinarith [sq_nonneg e]
+  have hdu : 1 + u = 0 := norm_eq_zero.mp hd
+  have hev : 1 + v = 0 := norm_eq_zero.mp he
+  exact ⟨by linear_combination hdu, by linear_combination hev⟩
+
+theorem nonzero_of_product_bound (S : Finset ℕ) (hS : ∀ n ∈ S, 1 < n)
+    {a b : ℕ} (ha : a ∈ S) (hb : b ∈ S) (hab : a ≠ b) (hc : a*b ∈ S)
+    (hmass : (∑ n ∈ S, 1 / (n : ℝ)) ≤ 1 + 2 / ((a : ℝ) * b)) (t : ℝ) :
+    1 + (∑ n ∈ S, reciprocalTerm t n) ≠ 0 := by
+  classical
+  have ha1 := hS a ha
+  have hb1 := hS b hb
+  have hac : a ≠ a*b := by nlinarith
+  have hbc : b ≠ a*b := by nlinarith
+  let T : Finset ℕ := {a,b,a*b}
+  have sub : T ⊆ S := by intro n hn; simp [T] at hn; rcases hn with rfl|rfl|rfl <;> assumption
+  let f (n : ℕ) := ‖1 + phase t n‖
+  have haR : (0 : ℝ) < a := by exact_mod_cast ha1.pos
+  have hbR : (0 : ℝ) < b := by exact_mod_cast hb1.pos
+  have ha2 : (2 : ℝ) ≤ a := by exact_mod_cast (show 2 ≤ a by omega)
+  have hb2 : (2 : ℝ) ≤ b := by exact_mod_cast (show 2 ≤ b by omega)
+  have habR : (a : ℝ) + b < a*b := by
+    have hlarge : (3 : ℝ) ≤ a ∨ (3 : ℝ) ≤ b := by
+      have : 3 ≤ a ∨ 3 ≤ b := by omega
+      exact this.imp (by exact_mod_cast ·) (by exact_mod_cast ·)
+    rcases hlarge with h | h
+    · nlinarith [mul_nonneg (sub_nonneg.mpr h) (sub_nonneg.mpr hb2)]
+    · nlinarith [mul_nonneg (sub_nonneg.mpr ha2) (sub_nonneg.mpr h)]
+  have pair := phase_pair_bound (phase t a) (phase t b) (phase_norm t ha1.pos)
+    (phase_norm t hb1.pos) (a : ℝ) (b : ℝ) haR hbR habR
+  rw [← phase_mul] at pair
+  have hT : (∑ n ∈ T, f n ^ 2 / (n : ℝ)) =
+      ‖1 + phase t a‖ ^ 2 / (a : ℝ) +
+        (‖1 + phase t b‖ ^ 2 / (b : ℝ) + ‖1 + phase t (a*b)‖ ^ 2 / ((a : ℝ)*b)) := by
+    simp [T, f, hab, hac, hbc, sum_insert]
+  intro hz
+  have hsum : (∑ n ∈ S, reciprocalTerm t n) = -1 := by linear_combination hz
+  have hre : (∑ n ∈ S, (reciprocalTerm t n).re) = -1 := by
+    simpa using congrArg Complex.re hsum
+  have he : (∑ n ∈ S, f n ^ 2 / (n : ℝ)) =
+      2 * ((∑ n ∈ S, 1 / (n : ℝ)) - 1) := by
+    calc
+      _ = ∑ n ∈ S, 2 * (1 / (n : ℝ) + (reciprocalTerm t n).re) :=
+        sum_congr rfl fun n hn => phase_deficit t (hS n hn).pos
+      _ = _ := by rw [← mul_sum, sum_add_distrib, hre, sub_eq_add_neg]
+  have whole : (∑ n ∈ S, f n ^ 2 / (n : ℝ)) ≤ 4 / ((a : ℝ)*b) := by
+    rw [he, div_eq_mul_inv]
+    rw [div_eq_mul_inv] at hmass
+    linarith
+  have part := sum_le_sum_of_subset_of_nonneg (f := fun n => f n ^ 2 / (n : ℝ))
+    sub (fun _ _ _ => by positivity)
+  have ⟨hpa,hpb⟩ := pair.2 (hT ▸ (part.trans whole))
+  have hpab : phase t (a*b) = 1 := by rw [phase_mul, hpa, hpb]; norm_num
+  have hout : (∑ n ∈ S.erase (a*b), f n ^ 2 / (n : ℝ)) = 0 := by
+    have hdecomp := sum_erase_add S (fun n => f n ^ 2 / (n : ℝ)) hc
+    have hterm : f (a*b) ^ 2 / (↑(a*b) : ℝ) = 4 / ((a : ℝ)*b) := by
+      simp [f, hpab]
+      norm_num
+    rw [hterm] at hdecomp
+    exact le_antisymm (by linarith) (sum_nonneg fun _ _ => by positivity)
+  have hneg (n : ℕ) (hn : n ∈ S.erase (a*b)) : Real.cos (t * Real.log n) = -1 := by
+    have hzero := (sum_eq_zero_iff_of_nonneg (fun n _ => by
+      positivity : ∀ n ∈ S.erase (a*b), 0 ≤ f n ^ 2 / (n : ℝ))).mp hout n hn
+    have hnS := mem_of_mem_erase hn
+    rw [show f n ^ 2 / (n : ℝ) = _ from phase_deficit t (hS n hnS).pos,
+      reciprocalTerm_re t (hS n hnS).pos, ← add_div] at hzero
+    have hnR : (n : ℝ) ≠ 0 := by exact_mod_cast (hS n hnS).pos.ne'
+    have hz := (div_eq_zero_iff.mp (mul_eq_zero.mp hzero |>.resolve_left (by norm_num))).resolve_right hnR
+    linarith
+  have hchain := reciprocal_mass_of_dvd_chain (S.erase (a*b))
+    (fun _ hn => hS _ (mem_of_mem_erase hn)) (fun x hx y hy hxy =>
+      dvd_of_matched_cosines (hS _ (mem_of_mem_erase hx)) (hS _ (mem_of_mem_erase hy))
+        hxy (hneg x hx) (hneg y hy))
+  have hex : (reciprocalTerm t (a*b)).re = 1 / ((a : ℝ)*b) := by
+    have hh := congrArg Complex.re hpab
+    simp [phase, Complex.mul_re] at hh
+    apply (eq_div_iff (mul_ne_zero haR.ne' hbR.ne')).mpr
+    simpa [mul_comm] using hh
+  have herase : (∑ n ∈ S.erase (a*b), (reciprocalTerm t n).re) =
+      -(∑ n ∈ S.erase (a*b), 1 / (n : ℝ)) := by
+    rw [← sum_neg_distrib]
+    exact sum_congr rfl fun n hn => by
+      rw [reciprocalTerm_re t (hS _ (mem_of_mem_erase hn)).pos, hneg n hn, neg_div]
+  have hdecomp := sum_erase_add S (fun n => (reciprocalTerm t n).re) hc
+  rw [herase, hex, hre] at hdecomp
+  have hpos : 0 < 1 / ((a : ℝ)*b) := by positivity
+  linarith
+
+theorem nonzero_two_three_six_thirty (t : ℝ) :
+    1 + (∑ n ∈ ({2,3,6,30} : Finset ℕ), reciprocalTerm t n) ≠ 0 := by
+  refine nonzero_of_product_bound _ ?_ (a := 2) (b := 3) (by decide) (by decide)
+    (by decide) (by decide) ?_ t
+  · intro n hn
+    simp at hn
+    omega
+  · norm_num [sum_insert]
+
+#print axioms nonzero_of_product_bound
+#print axioms nonzero_two_three_six_thirty
+
+theorem nonzero_boundary_example (t : ℝ) :
+    1 + (∑ n ∈ ({2,3,4,6,12} : Finset ℕ), reciprocalTerm t n) ≠ 0 := by
+  refine nonzero_of_product_bound _ ?_ (a := 2) (b := 3) (by decide) (by decide)
+    (by decide) (by decide) ?_ t
+  · intro n hn
+    simp at hn
+    omega
+  · norm_num [sum_insert]
+
+#print axioms nonzero_boundary_example
+
 end Erdos967ReciprocalMass
